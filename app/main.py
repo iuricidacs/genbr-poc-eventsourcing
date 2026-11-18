@@ -1,115 +1,130 @@
-import os
+import asyncio
+import selectors
+import sys
+
 import uvicorn
+from typing import List, AsyncGenerator
+from dotenv import load_dotenv
+if __name__ == "__main__": load_dotenv()
+# Correção obrigatória para psycopg v3 async no Windows
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 from contextlib import asynccontextmanager
+from typing import List
 from uuid import UUID
-from eventsourcing.utils import get_topic
-from fastapi import FastAPI, HTTPException, status, Depends
-from pydantic import BaseModel, Field
 
-from app.infrastructure.database import SessionLocal
+from fastapi import FastAPI, HTTPException, Depends
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infrastructure.models.individual import Individual
+from app.application import PersonApplication
+from app.database import SessionLocal, PersonReadModel, init_read_db, AsyncSessionLocal, async_engine
 
-# Configurar antes de instanciar a aplicação de Event Sourcing.
-os.environ.setdefault(
-    "PERSISTENCE_MODULE",
-    "eventsourcing_sqlalchemy",
-)
-
-os.environ.setdefault(
-    "SQLALCHEMY_URL",
-    "postgresql+psycopg://postgres:genbrdb123@192.168.100.175:5432/individualdb",
-)
-
-from eventsourcing.application import AggregateNotFoundError
-
-from app.application.individuals import Individual
-
-
-class CreateIndividualRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=200)
-
-
-class IndividualResponse(BaseModel):
-    id: UUID
-    name: str
+app_instance: PersonApplication | None = None
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    app.state.individuals = Individual()
+async def lifespan(fastapi_app: FastAPI):
+    global app_instance
+    # Inicializa a aplicação de Event Sourcing (conecta ao PostgreSQL via SQLAlchemy e psycopg3)
+    app_instance = PersonApplication()
     yield
+    # Encerramento limpo de recursos, se necessário
+    app_instance = None
+    await async_engine.dispose()
 
 
-api = FastAPI(
-    title="Individual API",
-    version="1.0.0",
-    lifespan=lifespan,
-)
+app = FastAPI(title="Event Sourced People API (CQRS)", lifespan=lifespan)
 
 
-@api.post(
-    "/individuals",
-    response_model=IndividualResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_individual(
-    request: CreateIndividualRequest,
-) -> IndividualResponse:
-
-    application: Individual = api.state.individuals
-    #session: Session = api.state.session
-    #with application.recorder.transaction() as session:
-
-    individual = await application.create_individual(
-        name=request.name,
-    )
-
-    return IndividualResponse(
-        id=individual.id,
-        name=individual.name,
-    )
+# --- Schemas Pydantic ---
+class PersonCreateRequest(BaseModel):
+    name: str
 
 
-@api.get(
-    "/individuals/{individual_id}",
-    response_model=IndividualResponse,
-)
-def get_individual(individual_id: UUID) -> IndividualResponse:
-    application = api.state.individuals
+class PersonNameChangeRequest(BaseModel):
+    new_name: str
 
+
+class PersonResponse(BaseModel):
+    id: UUID
+    name: str
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Dependências ---
+def get_people_app() -> PersonApplication:
+    if app_instance is None:
+        raise HTTPException(status_code=500, detail="Aplicação não inicializada")
+    return app_instance
+
+
+def get_db():
+    db = SessionLocal()
     try:
-        individual = application.get_individual(individual_id)
-    except AggregateNotFoundError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Individual não encontrado",
-        )
+        yield db
+    finally:
+        db.close()
 
-    return IndividualResponse(
-        id=individual.id,
-        name=individual.name,
-    )
 
-@api.put(
-    "/individuals/{individual_id}",
-    response_model=IndividualResponse,
-)
-def get_individual(individual_id: UUID, name: str) -> IndividualResponse:
-    application = api.state.individuals
+async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
+    async with AsyncSessionLocal() as session:
+        yield session
 
+# --- Endpoints de Comando (Escrita no Event Store) ---
+@app.post("/people", status_code=201)
+def register_person(
+    payload: PersonCreateRequest,
+    es_app: PersonApplication = Depends(get_people_app),
+):
+    person_id = es_app.register_person(name=payload.name)
+    return {"id": person_id, "name": payload.name}
+
+
+@app.patch("/people/{person_id}/name")
+def change_person_name(
+    person_id: UUID,
+    payload: PersonNameChangeRequest,
+    es_app: PersonApplication = Depends(get_people_app),
+):
     try:
-        individual = application.set_individual(individual_id)
-    except AggregateNotFoundError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Individual não encontrado",
-        )
+        es_app.change_person_name(person_id, payload.new_name)
+        return {"status": "atualizado"}
+    except Exception as e:
+        raise HTTPException(status_code=404, detail="Pessoa não encontrada") from e
 
-    return IndividualResponse(
-        id=individual.id,
-        name=individual.name,
-    )
+
+# --- Endpoints de Consulta (Leitura na Materialized View SQL) ---
+@app.get("/people", response_model=List[PersonResponse])
+async def list_people_from_read_model(db: AsyncSession = Depends(get_async_db)):
+    """Consulta rápida direto na tabela projetada pelo worker."""
+    stmt = select(PersonReadModel)
+    result = await db.scalars(stmt)
+    return result.all()
+
+@app.get("/people/{person_id}", response_model=PersonResponse)
+async def get_person_async(person_id: UUID, db: AsyncSession = Depends(get_async_db)):
+    person = await db.get(PersonReadModel, person_id)
+    if not person:
+        raise HTTPException(status_code=404, detail="Pessoa não encontrada na projeção")
+    return person
+
+
+def create_loop() -> asyncio.AbstractEventLoop:
+    if sys.platform == "win32":
+        return asyncio.SelectorEventLoop(selectors.SelectSelector())
+    return asyncio.new_event_loop()
+
+async def main():
+    config = uvicorn.Config("app.main:app", host="127.0.0.1", port=5000, reload=False)
+    server = uvicorn.Server(config)
+    await server.serve()
+
 
 if __name__ == "__main__":
-    uvicorn.run(api, host="127.0.0.1", port=5000)
+    if sys.platform == "win32":
+        asyncio.run(main(), loop_factory=lambda: asyncio.SelectorEventLoop(selectors.SelectSelector()))
+    else:
+        asyncio.run(main())
