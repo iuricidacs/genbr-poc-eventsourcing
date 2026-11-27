@@ -30,6 +30,7 @@ class PersonProjection(Projection[SQLAlchemyPersonView]):
             person_id=domain_event.originator_id,
             name=domain_event.name,
             tracking=tracking,
+            event=domain_event,
         )
         print(f"[PROJECTION WORKER] Criado: {domain_event.name} (seq: {tracking.notification_id})")
 
