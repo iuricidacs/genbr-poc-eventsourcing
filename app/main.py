@@ -36,7 +36,7 @@ async def lifespan(fastapi_app: FastAPI):
     await async_engine.dispose()
 
 
-app = FastAPI(title="Event Sourced People API (CQRS)", lifespan=lifespan)
+app = FastAPI(title="PoC - CQRS (EventSourcing + Projection + Outbox)", lifespan=lifespan)
 
 
 # --- Schemas Pydantic ---
@@ -74,7 +74,7 @@ async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 # --- Endpoints de Comando (Escrita no Event Store) ---
-@app.post("/people", status_code=201)
+@app.post("/persons", status_code=201)
 def register_person(
     payload: PersonCreateRequest,
     es_app: PersonApplication = Depends(get_people_app),
@@ -83,7 +83,7 @@ def register_person(
     return {"id": person_id, "name": payload.name}
 
 
-@app.patch("/people/{person_id}/name")
+@app.patch("/persons/{person_id}/name")
 def change_person_name(
     person_id: UUID,
     payload: PersonNameChangeRequest,
@@ -97,14 +97,14 @@ def change_person_name(
 
 
 # --- Endpoints de Consulta (Leitura na Materialized View SQL) ---
-@app.get("/people", response_model=List[PersonResponse])
+@app.get("/persons", response_model=List[PersonResponse])
 async def list_people_from_read_model(db: AsyncSession = Depends(get_async_db)):
     """Consulta rápida direto na tabela projetada pelo worker."""
     stmt = select(PersonReadModel)
     result = await db.scalars(stmt)
     return result.all()
 
-@app.get("/people/{person_id}", response_model=PersonResponse)
+@app.get("/persons/{person_id}", response_model=PersonResponse)
 async def get_person_async(person_id: UUID, db: AsyncSession = Depends(get_async_db)):
     person = await db.get(PersonReadModel, person_id)
     if not person:

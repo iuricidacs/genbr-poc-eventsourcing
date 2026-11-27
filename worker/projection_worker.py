@@ -52,7 +52,7 @@ def run_worker():
     ) as runner:
         signal.signal(signal.SIGINT, lambda *args: runner.stop())
         signal.signal(signal.SIGTERM, lambda *args: runner.stop())
-        print("Worker de projeção rodando... Pressione Ctrl+C para parar.")
+        print("Worker de projeção executando... Pressione Ctrl+C para parar.")
         runner.run_forever()
 
 

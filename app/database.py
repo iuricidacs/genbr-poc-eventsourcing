@@ -80,9 +80,11 @@ class PersonMessageModel(Base):
         UniqueConstraint("aggregate_id", "aggregate_version", name="un_aggregate"),
     )
     id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    application_name: Mapped[str] = mapped_column(String(20), nullable=False)
+    notification_id: Mapped[int] = mapped_column(Integer, nullable=False)
     aggregate_id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), index=True, nullable=False)
     aggregate_version: Mapped[int] = mapped_column(Integer, nullable=False)
-    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(20), nullable=False)
     event_occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     event_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="PENDING", nullable=False)
@@ -146,6 +148,7 @@ class SQLAlchemyPersonView(SQLAlchemyTrackingRecorder):
 
     def create_person(self, person_id: UUID, name: str, tracking: Tracking, event: DomainEvent | None = None) -> None:
         with SessionLocal() as session:
+
             # Project tracking
             session.add(
                 ProjectionTracking(
@@ -153,6 +156,7 @@ class SQLAlchemyPersonView(SQLAlchemyTrackingRecorder):
                     notification_id=tracking.notification_id,
                 )
             )
+
             # Project read data
             session.add(
                 PersonReadModel(
@@ -160,10 +164,13 @@ class SQLAlchemyPersonView(SQLAlchemyTrackingRecorder):
                     name=name
                 )
             )
+
             # Project queue message
             if event:
                 session.add(
                     PersonMessageModel(
+                        application_name=tracking.application_name,
+                        notification_id=tracking.notification_id,
                         aggregate_id=event.originator_id,
                         aggregate_version=event.originator_version,
                         event_type=get_topic(type(event)).split(":")[1],

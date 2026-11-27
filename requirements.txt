@@ -7,3 +7,5 @@ pydantic>=2.9,<3
 alembic>=1.20.1
 sqlalchemy
 uvicorn
+aio-pika
+asyncpg
