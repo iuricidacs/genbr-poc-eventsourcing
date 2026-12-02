@@ -1,12 +1,14 @@
 from uuid import UUID
 from eventsourcing.application import Application
-from app.domain.person import Person
+from ms.domain.person import Person
 
 
-class PersonApplication(Application):
+class PersonApp(Application):
+
     # Ativa a gravação de notificações (necessário para que o ProjectionRunner/Worker
     # consiga ler o log de eventos sequencialmente em segundo plano)
     is_notification_log_enabled = True
+    name = "person"
 
     def register_person(self, name: str) -> UUID:
         """Cria uma nova instância do agregado Person e salva o evento PersonCreated."""

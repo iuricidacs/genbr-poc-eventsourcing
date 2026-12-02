@@ -7,13 +7,16 @@ from eventsourcing.persistence import Tracking
 from eventsourcing.projection import Projection, ProjectionRunner
 from eventsourcing.utils import get_topic
 
-from app.application import PersonApplication
-from app.database import SQLAlchemyPersonView
-from app.domain.person import Person
+from ms.application.person_application import PersonApp
+from ms.infrastructure.persistence.database import SQLAlchemyPersonView
+from ms.domain.person import Person
 
+
+#os.environ["SQLALCHEMY_SCHEMA"] = "eventstore"
+#os.environ["SQLALCHEMY_TRACKING_RECORD_TOPIC"] = get_topic(ProjectionNotificationTracking)
 
 class PersonProjection(Projection[SQLAlchemyPersonView]):
-    name = "person_projection"
+    #name = "person"
     topics = (
         get_topic(Person.Created),
         get_topic(Person.NameChanged),
@@ -46,7 +49,7 @@ class PersonProjection(Projection[SQLAlchemyPersonView]):
 
 def run_worker():
     with ProjectionRunner(
-        application_class=PersonApplication,
+        application_class=PersonApp,
         projection_class=PersonProjection,
         view_class=SQLAlchemyPersonView,
     ) as runner:
