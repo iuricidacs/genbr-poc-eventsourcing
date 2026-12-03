@@ -7,9 +7,9 @@ from eventsourcing.persistence import Tracking
 from eventsourcing.projection import Projection, ProjectionRunner
 from eventsourcing.utils import get_topic
 
-from ms.application.person_application import PersonApp
+from ms.application.person_application import PersonApplication
 from ms.infrastructure.persistence.database import SQLAlchemyPersonView
-from ms.domain.person import Person
+from ms.domain.aggregate.person import Person
 
 
 #os.environ["SQLALCHEMY_SCHEMA"] = "eventstore"
@@ -49,7 +49,7 @@ class PersonProjection(Projection[SQLAlchemyPersonView]):
 
 def run_worker():
     with ProjectionRunner(
-        application_class=PersonApp,
+        application_class=PersonApplication,
         projection_class=PersonProjection,
         view_class=SQLAlchemyPersonView,
     ) as runner:

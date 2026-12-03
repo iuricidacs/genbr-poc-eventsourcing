@@ -1,9 +1,8 @@
 from uuid import UUID
 from eventsourcing.application import Application
-from ms.domain.person import Person
+from ms.domain.aggregate.person import Person
 
-
-class PersonApp(Application):
+class PersonApplication(Application):
 
     # Ativa a gravação de notificações (necessário para que o ProjectionRunner/Worker
     # consiga ler o log de eventos sequencialmente em segundo plano)

@@ -1,5 +1,6 @@
 import os
 import time
+from typing import AsyncGenerator
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -12,6 +13,8 @@ from eventsourcing.utils import get_topic
 from eventsourcing.domain import DomainEvent
 from dataclasses import asdict
 
+from ms.infrastructure.persistence.models import NotificationTrackingModel, PersonModel
+from worker.outbox_worker import PersonMessageModel
 
 
 def utcnow(): return datetime.now(timezone.utc)
@@ -60,6 +63,11 @@ AsyncSessionLocal = async_sessionmaker(
     info={"read_only": True},
 )
 
+# async def get_async_session() -> AsyncGenerator[AsyncSession, None]:
+#     async with AsyncSessionLocal() as session:
+#         yield session
+
+
 class SQLAlchemyPersonView(SQLAlchemyTrackingRecorder):
     """Materialized View que implementa TrackingRecorder para o eventsourcing >= 9.5."""
 
@@ -68,15 +76,15 @@ class SQLAlchemyPersonView(SQLAlchemyTrackingRecorder):
 
     def max_tracking_id(self, application_name: str) -> int | None:
         with SessionLocal() as session:
-            stmt = select(func.max(ProjectionTracking.notification_id)).where(
-                ProjectionTracking.application_name == application_name
+            stmt = select(func.max(NotificationTrackingModel.notification_id)).where(
+                NotificationTrackingModel.application_name == application_name
             )
             return session.scalar(stmt)
 
     def insert_tracking(self, tracking: Tracking) -> None:
         with SessionLocal() as session:
             session.add(
-                ProjectionTracking(
+                NotificationTrackingModel(
                     application_name=tracking.application_name,
                     notification_id=tracking.notification_id,
                 )
@@ -99,7 +107,7 @@ class SQLAlchemyPersonView(SQLAlchemyTrackingRecorder):
 
             # Project tracking
             session.add(
-                ProjectionTracking(
+                NotificationTrackingModel(
                     application_name=tracking.application_name,
                     notification_id=tracking.notification_id,
                 )
@@ -107,7 +115,7 @@ class SQLAlchemyPersonView(SQLAlchemyTrackingRecorder):
 
             # Project read data
             session.add(
-                PersonReadModel(
+                NotificationTrackingModel(
                     id=person_id,
                     name=name
                 )
@@ -131,12 +139,12 @@ class SQLAlchemyPersonView(SQLAlchemyTrackingRecorder):
     def update_person_name(self, person_id: UUID, new_name: str, tracking: Tracking) -> None:
         with SessionLocal() as session:
             session.add(
-                ProjectionTracking(
+                NotificationTrackingModel(
                     application_name=tracking.application_name,
                     notification_id=tracking.notification_id,
                 )
             )
-            person = session.get(PersonReadModel, person_id)
+            person = session.get(PersonModel, person_id)
             if person:
                 person.name = new_name
             session.commit()
