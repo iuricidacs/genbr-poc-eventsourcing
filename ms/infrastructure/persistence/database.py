@@ -1,12 +1,11 @@
 import os
 import time
-from typing import AsyncGenerator
 from datetime import datetime, timezone
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from sqlalchemy import create_engine, DateTime, Index, Text, String, Integer, BigInteger, select, func, UniqueConstraint
+from sqlalchemy import create_engine, select, func
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from sqlalchemy.orm import sessionmaker
 from eventsourcing.persistence import Tracking
 from eventsourcing_sqlalchemy.recorders import SQLAlchemyTrackingRecorder
 from eventsourcing.utils import get_topic
@@ -14,7 +13,7 @@ from eventsourcing.domain import DomainEvent
 from dataclasses import asdict
 
 from ms.infrastructure.persistence.models import NotificationTrackingModel, PersonModel
-from worker.outbox_worker import PersonMessageModel
+from ms.presentation.workers.outbox_worker import PersonMessageModel
 
 
 def utcnow(): return datetime.now(timezone.utc)
